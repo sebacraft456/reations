@@ -1249,19 +1249,21 @@ export function createSoloLocoOnerWorld(): SoloLocoOnerWorld {
     root.add(cs);
   }
 
-  // Streetlights lining the autopista
+  // Streetlights lining the autopista (shared geometries & sprite material)
   const poleMat = new THREE.MeshStandardMaterial({ color: '#1f252e', metalness: 0.72, roughness: 0.42 });
   const lampCore = new THREE.MeshBasicMaterial({ color: '#ffe0a8' });
+  const lampGlowMat = new THREE.SpriteMaterial({ map: softGlowTex, transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending });
+  const lampPoleGeo = new THREE.CylinderGeometry(0.08, 0.11, 6.2, 8);
+  const lampArmGeo = new THREE.BoxGeometry(0.1, 0.1, 1.4);
+  const lampBulbGeo = new THREE.SphereGeometry(0.18, 10, 8);
   for (let lx = -54; lx <= 54; lx += 14) {
-    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 6.2, 8), poleMat);
+    const p = new THREE.Mesh(lampPoleGeo, poleMat);
     p.position.set(lx, 3.1, -27.1);
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 1.4), poleMat);
+    const arm = new THREE.Mesh(lampArmGeo, poleMat);
     arm.position.set(lx, 6.1, -27.8);
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), lampCore);
+    const bulb = new THREE.Mesh(lampBulbGeo, lampCore);
     bulb.position.set(lx, 6.0, -28.45);
-    const glow = new THREE.Sprite(
-      new THREE.SpriteMaterial({ map: softGlowTex, transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending })
-    );
+    const glow = new THREE.Sprite(lampGlowMat);
     glow.position.copy(bulb.position);
     glow.scale.set(3.2, 3.2, 1);
     root.add(p, arm, bulb, glow);
@@ -1270,6 +1272,16 @@ export function createSoloLocoOnerWorld(): SoloLocoOnerWorld {
   // Detailed commuter cars strictly in NON-BUS lanes so cars NEVER collide with the bus!
   const carMeshes: Array<{ g: THREE.Group; laneZ: number; dir: 1 | -1; speed: number; offset: number }> = [];
   const carPalette = ['#2d3540', '#1d2229', '#4a525c', '#3c434d', '#242b33', '#5a6069'];
+  const cBodyMats = carPalette.map(
+    (hex) => new THREE.MeshPhysicalMaterial({ color: hex, roughness: 0.36, metalness: 0.5, clearcoat: 0.4 })
+  );
+  const cGlassMat = new THREE.MeshPhysicalMaterial({ color: '#18202a', roughness: 0.14, metalness: 0.8 });
+  const cBodyGeo = new THREE.BoxGeometry(4.35, 0.72, 1.84);
+  const cCabinGeo = new THREE.BoxGeometry(2.35, 0.64, 1.62);
+  const cRoofGeo = new THREE.BoxGeometry(1.75, 0.08, 1.56);
+  const cBumperGeo = new THREE.BoxGeometry(0.18, 0.24, 1.88);
+  const cHlGeo = new THREE.BoxGeometry(0.12, 0.16, 0.34);
+  const cTlGeo = new THREE.BoxGeometry(0.1, 0.14, 0.38);
   const cWheelGeo = new THREE.CylinderGeometry(0.36, 0.36, 0.24, 14).rotateX(Math.PI / 2);
   const cRimGeo = new THREE.CylinderGeometry(0.2, 0.2, 0.26, 10).rotateX(Math.PI / 2);
   const cTireMat = new THREE.MeshStandardMaterial({ color: '#13161b', roughness: 0.9 });
@@ -1283,14 +1295,14 @@ export function createSoloLocoOnerWorld(): SoloLocoOnerWorld {
     // Westbound cars stay in passing lane -32.4 (never -28.8 bus lane!). Eastbound in -36.8 / -40.4.
     const laneZ = dir < 0 ? -32.4 : c % 2 === 0 ? -36.8 : -40.4;
     const cg = new THREE.Group();
-    const bodyMat = new THREE.MeshPhysicalMaterial({ color: carPalette[c % carPalette.length], roughness: 0.36, metalness: 0.5, clearcoat: 0.4 });
-    const body = new THREE.Mesh(new THREE.BoxGeometry(4.35, 0.72, 1.84), bodyMat);
+    const bodyMat = cBodyMats[c % cBodyMats.length];
+    const body = new THREE.Mesh(cBodyGeo, bodyMat);
     body.position.y = 0.64;
-    const cabin = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.64, 1.62), new THREE.MeshPhysicalMaterial({ color: '#18202a', roughness: 0.14, metalness: 0.8 }));
+    const cabin = new THREE.Mesh(cCabinGeo, cGlassMat);
     cabin.position.set(dir * -0.18, 1.28, 0);
-    const roofCap = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.08, 1.56), bodyMat);
+    const roofCap = new THREE.Mesh(cRoofGeo, bodyMat);
     roofCap.position.set(dir * -0.18, 1.62, 0);
-    const bumperF = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.24, 1.88), cBumperMat);
+    const bumperF = new THREE.Mesh(cBumperGeo, cBumperMat);
     bumperF.position.set(dir * 2.18, 0.42, 0);
     const bumperR = bumperF.clone();
     bumperR.position.x = -dir * 2.18;
@@ -1302,9 +1314,9 @@ export function createSoloLocoOnerWorld(): SoloLocoOnerWorld {
       cg.add(w, r);
     });
     [-0.64, 0.64].forEach((hz) => {
-      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.16, 0.34), hlMat);
+      const hl = new THREE.Mesh(cHlGeo, hlMat);
       hl.position.set(dir * 2.19, 0.68, hz);
-      const tl = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.14, 0.38), tlMat);
+      const tl = new THREE.Mesh(cTlGeo, tlMat);
       tl.position.set(-dir * 2.19, 0.7, hz);
       cg.add(hl, tl);
     });
@@ -1616,43 +1628,53 @@ export function createSoloLocoOnerWorld(): SoloLocoOnerWorld {
   const busCabinLight = new THREE.PointLight('#cfe2f5', 1.8, 9.5, 1.5);
   busCabinLight.position.set(-0.2, 2.6, 0);
 
-  // Tired standing & seated commuters inside bus (anatomically connected heads/hair!)
+  // Tired standing & seated commuters inside bus (shared materials & geometries!)
   const passengerMatPalette = ['#1a2029', '#252c36', '#2e333c', '#1e2630'];
+  const pCoatMats = passengerMatPalette.map((hex) => new THREE.MeshStandardMaterial({ color: hex, roughness: 0.88 }));
+  const pTrouserMat = new THREE.MeshStandardMaterial({ color: '#171b22', roughness: 0.92 });
   const skinCol = new THREE.MeshStandardMaterial({ color: '#cfa082', roughness: 0.72 });
   const hairCol = new THREE.MeshStandardMaterial({ color: '#1b1614', roughness: 0.78 });
+  const pSeatedTorsoGeo = new THREE.CylinderGeometry(0.16, 0.2, 0.62, 10);
+  const pStandTorsoGeo = new THREE.CylinderGeometry(0.16, 0.2, 0.86, 10);
+  const pCollarGeo = new THREE.TorusGeometry(0.105, 0.028, 6, 12).rotateX(Math.PI / 2);
+  const pNeckGeo = new THREE.CylinderGeometry(0.048, 0.058, 0.1, 8);
+  const pHeadGeo = new THREE.SphereGeometry(0.1, 12, 10);
+  const pHairGeo = new THREE.SphereGeometry(0.106, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.62);
+  const pLegGeo = new THREE.CylinderGeometry(0.075, 0.065, 0.56, 8);
+  const pArmGeo = new THREE.CapsuleGeometry(0.04, 0.42, 4, 8);
+  const pThighGeo = new THREE.BoxGeometry(0.32, 0.14, 0.36);
+  const pShinGeo = new THREE.BoxGeometry(0.3, 0.36, 0.14);
+
   const addBusPassenger = (lx: number, ly: number, lz: number, seated: boolean, idx: number, yaw: number) => {
     const pg = new THREE.Group();
-    const cm = new THREE.MeshStandardMaterial({ color: passengerMatPalette[idx % passengerMatPalette.length], roughness: 0.88 });
-    const trouserMat = new THREE.MeshStandardMaterial({ color: '#171b22', roughness: 0.92 });
-    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, seated ? 0.62 : 0.86, 10), cm);
+    const cm = pCoatMats[idx % pCoatMats.length];
+    const torso = new THREE.Mesh(seated ? pSeatedTorsoGeo : pStandTorsoGeo, cm);
     torso.position.y = seated ? 0.34 : 0.88;
-    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.028, 6, 12).rotateX(Math.PI / 2), trouserMat);
+    const collar = new THREE.Mesh(pCollarGeo, pTrouserMat);
     collar.position.y = seated ? 0.64 : 1.3;
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.058, 0.1, 8), skinCol);
+    const neck = new THREE.Mesh(pNeckGeo, skinCol);
     neck.position.y = seated ? 0.68 : 1.35;
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.1, 12, 10), skinCol);
+    const head = new THREE.Mesh(pHeadGeo, skinCol);
     head.scale.set(0.92, 1.08, 0.96);
     head.position.set(0, seated ? 0.8 : 1.47, 0.02);
     head.rotation.x = 0.2;
-    const hair = new THREE.Mesh(new THREE.SphereGeometry(0.106, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.62), hairCol);
+    const hair = new THREE.Mesh(pHairGeo, hairCol);
     hair.position.set(0, seated ? 0.82 : 1.49, 0.0);
     hair.rotation.x = -0.25;
     pg.add(torso, collar, neck, head, hair);
     if (!seated) {
-      const legL = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.065, 0.56, 8), trouserMat);
+      const legL = new THREE.Mesh(pLegGeo, pTrouserMat);
       legL.position.set(-0.09, 0.28, 0);
       const legR = legL.clone();
       legR.position.x = 0.09;
-      // Raised arm reaching upward to grip overhead strap / rail!
-      const upArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.04, 0.42, 4, 8), cm);
+      const upArm = new THREE.Mesh(pArmGeo, cm);
       upArm.position.set(0.22, 1.48, 0.04);
       upArm.rotation.z = -0.22;
       pg.add(legL, legR, upArm);
     } else {
-      // Bent knees + lower shins resting naturally toward floor
-      const thigh = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.14, 0.36), trouserMat);
+      const thigh = new THREE.Mesh(pThighGeo, pTrouserMat);
       thigh.position.set(0, 0.06, 0.16);
-      const shin = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.36, 0.14), trouserMat);
+      const shin = new THREE.Mesh(pShinGeo, pTrouserMat);
       shin.position.set(0, -0.14, 0.3);
       pg.add(thigh, shin);
     }
@@ -1693,19 +1715,22 @@ export function createSoloLocoOnerWorld(): SoloLocoOnerWorld {
   // Tight single-file doorway-aligned passengers strictly entering/exiting THROUGH the open bus door
   // at world x = -22.6 (local x = -4.1, z = -27.35 -> climbing steps y: 0 <-> 0.56)!
   // Zero commuters ever pass through the solid metal side walls of the bus!
+  const dwLegGeo = new THREE.CylinderGeometry(0.068, 0.056, 0.68, 8);
+  const dwTorsoGeo = new THREE.CylinderGeometry(0.16, 0.21, 0.82, 10);
+  const dwHeadGeo = new THREE.SphereGeometry(0.1, 10, 8);
+  const dwHairGeo = new THREE.SphereGeometry(0.106, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.6);
   const buildDoorWalker = (idx: number) => {
     const wg = new THREE.Group();
-    const cm = new THREE.MeshStandardMaterial({ color: passengerMatPalette[idx % passengerMatPalette.length], roughness: 0.88 });
-    const tm = new THREE.MeshStandardMaterial({ color: '#171b22', roughness: 0.92 });
-    const legL = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.056, 0.68, 8), tm);
+    const cm = pCoatMats[idx % pCoatMats.length];
+    const legL = new THREE.Mesh(dwLegGeo, pTrouserMat);
     legL.position.set(-0.08, 0.34, 0);
     const legR = legL.clone();
     legR.position.x = 0.08;
-    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.21, 0.82, 10), cm);
+    const torso = new THREE.Mesh(dwTorsoGeo, cm);
     torso.position.y = 0.96;
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), skinCol);
+    const head = new THREE.Mesh(dwHeadGeo, skinCol);
     head.position.set(0, 1.48, 0.01);
-    const hair = new THREE.Mesh(new THREE.SphereGeometry(0.106, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.6), hairCol);
+    const hair = new THREE.Mesh(dwHairGeo, hairCol);
     hair.position.set(0, 1.5, 0);
     hair.rotation.x = -0.25;
     wg.add(legL, legR, torso, head, hair);

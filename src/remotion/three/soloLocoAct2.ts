@@ -381,115 +381,214 @@ function buildNearMissSedan(headlightTex: THREE.CanvasTexture) {
 }
 
 /**
- * Dense, varied everyday commuter crowd with backpacks, open dark umbrellas,
- * varied coats/heights/skin/hair colors, separated cleanly in directional lanes.
+ * Shared articulated InstancedMesh commuter crowd with backpacks & open dark umbrellas.
+ * Renders hundreds of varied everyday commuters in ~9 draw calls instead of ~2,000,
+ * preventing WebGL stalls/context loss while keeping dense sightline obstruction.
  */
+function buildInstancedVariedCrowd(
+  count: number,
+  seed: number,
+  axis: 'x' | 'z',
+  lanes: number[],
+  dirs: number[],
+  spanMin: number,
+  spanMax: number,
+  bagChance: number,
+  umbrellaChance: number,
+  disposables: Array<{ dispose: () => void }>
+) {
+  const rng = createSeededRandom(seed);
+  const group = new THREE.Group();
+
+  const coatPalette = ['#181d25', '#232934', '#2e3540', '#1d242d', '#343942', '#26292e', '#322d2b', '#222b35', '#3d424a'];
+  const skinPalette = ['#dfb08f', '#c79473', '#a67456', '#e4bea2', '#b88565', '#8f6246'];
+  const hairPalette = ['#181412', '#2b1e16', '#3d2d22', '#524b45', '#1d1917', '#6c6660'];
+  const bagPalette = ['#21252c', '#332924', '#262e36', '#1a1e24'];
+
+  const legGeo = new THREE.CylinderGeometry(0.068, 0.056, 0.7, 7);
+  legGeo.translate(0, -0.35, 0);
+  const torsoGeo = new THREE.CylinderGeometry(0.165, 0.215, 0.86, 8);
+  torsoGeo.translate(0, 0.98, 0);
+  const shoulderGeo = new THREE.BoxGeometry(0.42, 0.14, 0.22);
+  shoulderGeo.translate(0, 1.32, 0);
+  const neckGeo = new THREE.CylinderGeometry(0.045, 0.055, 0.1, 6);
+  neckGeo.translate(0, 1.42, 0);
+  const headGeo = new THREE.SphereGeometry(0.1, 8, 7);
+  headGeo.translate(0, 1.54, 0.01);
+  const hairGeo = new THREE.SphereGeometry(0.106, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.6);
+  hairGeo.rotateX(-0.22);
+  hairGeo.translate(0, 1.56, -0.01);
+  const bagGeo = new THREE.BoxGeometry(0.3, 0.4, 0.18);
+  bagGeo.translate(0, 1.06, -0.19);
+  const shaftGeo = new THREE.CylinderGeometry(0.012, 0.012, 0.85, 5);
+  shaftGeo.translate(0.17, 1.62, 0.07);
+  const canopyGeo = new THREE.ConeGeometry(0.59, 0.19, 10, 1, true);
+  canopyGeo.translate(0.17, 1.98, 0.07);
+
+  const trouserMat = new THREE.MeshStandardMaterial({ color: '#151920', roughness: 0.92 });
+  const coatMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.88 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.72 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.78 });
+  const bagMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.86 });
+  const poleMat = new THREE.MeshStandardMaterial({ color: '#2b3038', metalness: 0.7, roughness: 0.45 });
+  const umbrellaMat = new THREE.MeshStandardMaterial({ color: '#191e26', roughness: 0.72, side: THREE.DoubleSide });
+
+  disposables.push(
+    legGeo, torsoGeo, shoulderGeo, neckGeo, headGeo, hairGeo, bagGeo, shaftGeo, canopyGeo,
+    trouserMat, coatMat, skinMat, hairMat, bagMat, poleMat, umbrellaMat
+  );
+
+  const legLMesh = new THREE.InstancedMesh(legGeo, trouserMat, count);
+  const legRMesh = new THREE.InstancedMesh(legGeo, trouserMat, count);
+  const torsoMesh = new THREE.InstancedMesh(torsoGeo, coatMat, count);
+  const shoulderMesh = new THREE.InstancedMesh(shoulderGeo, coatMat, count);
+  const neckMesh = new THREE.InstancedMesh(neckGeo, skinMat, count);
+  const headMesh = new THREE.InstancedMesh(headGeo, skinMat, count);
+  const hairMesh = new THREE.InstancedMesh(hairGeo, hairMat, count);
+
+  const bagIndices: number[] = [];
+  const umbIndices: number[] = [];
+  const walkers: Array<{
+    lanePos: number;
+    dir: number;
+    speed: number;
+    tNorm: number;
+    phase: number;
+    scaleW: number;
+    scaleH: number;
+    bagSlot: number;
+    umbSlot: number;
+  }> = [];
+
+  const laneCounts = new Array<number>(lanes.length).fill(0);
+  for (let i = 0; i < count; i++) laneCounts[i % lanes.length]++;
+  const seen = new Array<number>(lanes.length).fill(0);
+  const tmpColor = new THREE.Color();
+
+  for (let i = 0; i < count; i++) {
+    const lIdx = i % lanes.length;
+    const slot = seen[lIdx]++;
+    const perLane = Math.max(1, laneCounts[lIdx]);
+    const hasBag = bagChance > 0 && rng() < bagChance;
+    const hasUmb = umbrellaChance > 0 && rng() < umbrellaChance;
+    const bagSlot = hasBag ? bagIndices.length : -1;
+    const umbSlot = hasUmb ? umbIndices.length : -1;
+    if (hasBag) bagIndices.push(i);
+    if (hasUmb) umbIndices.push(i);
+
+    walkers.push({
+      lanePos: lanes[lIdx],
+      dir: dirs[lIdx],
+      speed: axis === 'x' ? (lIdx % 2 === 0 ? 1.24 : 1.48) : 1.28 + (i % 3) * 0.14,
+      tNorm: axis === 'x'
+        ? (slot / perLane + (rng() - 0.5) * (0.08 / perLane) + 1) % 1
+        : (i / count + rng() * 0.04) % 1,
+      phase: rng() * Math.PI * 2,
+      scaleW: axis === 'x' ? 0.92 + rng() * 0.18 : 0.95 + rng() * 0.14,
+      scaleH: axis === 'x' ? 0.9 + rng() * 0.28 : 0.92 + rng() * 0.24,
+      bagSlot,
+      umbSlot,
+    });
+
+    tmpColor.set(coatPalette[i % coatPalette.length]);
+    torsoMesh.setColorAt(i, tmpColor);
+    shoulderMesh.setColorAt(i, tmpColor);
+
+    tmpColor.set(skinPalette[(i * 3) % skinPalette.length]);
+    neckMesh.setColorAt(i, tmpColor);
+    headMesh.setColorAt(i, tmpColor);
+
+    tmpColor.set(hairPalette[(i * 5) % hairPalette.length]);
+    hairMesh.setColorAt(i, tmpColor);
+  }
+
+  const allMeshes: THREE.InstancedMesh[] = [
+    legLMesh, legRMesh, torsoMesh, shoulderMesh, neckMesh, headMesh, hairMesh,
+  ];
+  let bagMesh: THREE.InstancedMesh | null = null;
+  if (bagIndices.length > 0) {
+    bagMesh = new THREE.InstancedMesh(bagGeo, bagMat, bagIndices.length);
+    for (let bi = 0; bi < bagIndices.length; bi++) {
+      tmpColor.set(bagPalette[bagIndices[bi] % bagPalette.length]);
+      bagMesh.setColorAt(bi, tmpColor);
+    }
+    allMeshes.push(bagMesh);
+  }
+  let shaftMesh: THREE.InstancedMesh | null = null;
+  let canopyMesh: THREE.InstancedMesh | null = null;
+  if (umbIndices.length > 0) {
+    shaftMesh = new THREE.InstancedMesh(shaftGeo, poleMat, umbIndices.length);
+    canopyMesh = new THREE.InstancedMesh(canopyGeo, umbrellaMat, umbIndices.length);
+    allMeshes.push(shaftMesh, canopyMesh);
+  }
+
+  for (const m of allMeshes) {
+    m.frustumCulled = false;
+    if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    group.add(m);
+  }
+
+  const dummy = new THREE.Object3D();
+  const legObj = new THREE.Object3D();
+  const span = spanMax - spanMin;
+
+  return {
+    group,
+    update: (time: number, paceMul = 1.0) => {
+      for (let i = 0; i < count; i++) {
+        const w = walkers[i];
+        const raw = (((w.tNorm + (time * paceMul * w.speed * w.dir) / span) % 1) + 1) % 1;
+        const along = spanMin + raw * span;
+        const px = axis === 'x' ? along : w.lanePos;
+        const pz = axis === 'x' ? w.lanePos : along;
+        const yaw = axis === 'x' ? (w.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : (w.dir > 0 ? 0 : Math.PI);
+
+        dummy.position.set(px, 0, pz);
+        dummy.rotation.set(0, yaw, 0);
+        dummy.scale.set(w.scaleW, w.scaleH, w.scaleW);
+        dummy.updateMatrix();
+
+        torsoMesh.setMatrixAt(i, dummy.matrix);
+        shoulderMesh.setMatrixAt(i, dummy.matrix);
+        neckMesh.setMatrixAt(i, dummy.matrix);
+        headMesh.setMatrixAt(i, dummy.matrix);
+        hairMesh.setMatrixAt(i, dummy.matrix);
+
+        if (bagMesh && w.bagSlot >= 0) bagMesh.setMatrixAt(w.bagSlot, dummy.matrix);
+        if (shaftMesh && canopyMesh && w.umbSlot >= 0) {
+          shaftMesh.setMatrixAt(w.umbSlot, dummy.matrix);
+          canopyMesh.setMatrixAt(w.umbSlot, dummy.matrix);
+        }
+
+        const swing = Math.sin(time * paceMul * 5.2 + w.phase) * 0.32;
+        legObj.position.set(-0.085, 0.7, 0);
+        legObj.rotation.set(swing, 0, 0);
+        legObj.scale.setScalar(1);
+        legObj.updateMatrix();
+        legObj.matrix.premultiply(dummy.matrix);
+        legLMesh.setMatrixAt(i, legObj.matrix);
+
+        legObj.position.set(0.085, 0.7, 0);
+        legObj.rotation.set(-swing, 0, 0);
+        legObj.updateMatrix();
+        legObj.matrix.premultiply(dummy.matrix);
+        legRMesh.setMatrixAt(i, legObj.matrix);
+      }
+      for (const m of allMeshes) m.instanceMatrix.needsUpdate = true;
+    },
+  };
+}
+
 function buildDenseVariedCrowd(
   count: number,
   seed: number,
   laneZs: number[],
   dirs: number[],
   spanMinX: number,
-  spanMaxX: number
+  spanMaxX: number,
+  disposables: Array<{ dispose: () => void }>
 ) {
-  const rng = createSeededRandom(seed);
-  const group = new THREE.Group();
-  const coatPalette = ['#181d25', '#232934', '#2e3540', '#1d242d', '#343942', '#26292e', '#322d2b', '#222b35', '#3d424a'];
-  const skinPalette = ['#dfb08f', '#c79473', '#a67456', '#e4bea2', '#b88565', '#8f6246'];
-  const hairPalette = ['#181412', '#2b1e16', '#3d2d22', '#524b45', '#1d1917', '#6c6660'];
-  const bagPalette = ['#21252c', '#332924', '#262e36', '#1a1e24'];
-  const trouserMat = new THREE.MeshStandardMaterial({ color: '#151920', roughness: 0.92 });
-  const umbrellaMat = new THREE.MeshStandardMaterial({ color: '#1b2028', roughness: 0.72, side: THREE.DoubleSide });
-  const poleMat = new THREE.MeshStandardMaterial({ color: '#2b3038', metalness: 0.7 });
-
-  const walkers: Array<{
-    g: THREE.Group;
-    legL: THREE.Mesh;
-    legR: THREE.Mesh;
-    laneZ: number;
-    dir: number;
-    speed: number;
-    tNorm: number;
-    phase: number;
-  }> = [];
-
-  const laneCounts = new Array<number>(laneZs.length).fill(0);
-  for (let i = 0; i < count; i++) laneCounts[i % laneZs.length]++;
-  const seen = new Array<number>(laneZs.length).fill(0);
-
-  for (let i = 0; i < count; i++) {
-    const lIdx = i % laneZs.length;
-    const slot = seen[lIdx]++;
-    const perLane = Math.max(1, laneCounts[lIdx]);
-    const g = new THREE.Group();
-    const cm = new THREE.MeshStandardMaterial({ color: coatPalette[i % coatPalette.length], roughness: 0.88 });
-    const sm = new THREE.MeshStandardMaterial({ color: skinPalette[(i * 3) % skinPalette.length], roughness: 0.72 });
-    const hm = new THREE.MeshStandardMaterial({ color: hairPalette[(i * 5) % hairPalette.length], roughness: 0.78 });
-
-    const legL = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.056, 0.7, 8), trouserMat);
-    legL.position.set(-0.085, 0.35, 0);
-    const legR = legL.clone();
-    legR.position.x = 0.085;
-    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.165, 0.215, 0.86, 10), cm);
-    torso.position.y = 0.98;
-    const shoulders = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.14, 0.22), cm);
-    shoulders.position.y = 1.32;
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.1, 8), sm);
-    neck.position.y = 1.42;
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), sm);
-    head.position.set(0, 1.54, 0.01);
-    const hair = new THREE.Mesh(new THREE.SphereGeometry(0.106, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.6), hm);
-    hair.position.set(0, 1.56, -0.01);
-    hair.rotation.x = -0.22;
-    g.add(legL, legR, torso, shoulders, neck, head, hair);
-
-    // ~34% wear varied everyday backpacks
-    if (rng() < 0.34) {
-      const bm = new THREE.MeshStandardMaterial({ color: bagPalette[i % bagPalette.length], roughness: 0.86 });
-      const pack = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.4, 0.18), bm);
-      pack.position.set(0, 1.06, -0.19);
-      g.add(pack);
-    }
-    // ~38% carry open dark umbrellas obstructing sightlines naturally during the chase!
-    if (rng() < 0.38) {
-      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.85, 6), poleMat);
-      shaft.position.set(0.18, 1.62, 0.08);
-      const canopy = new THREE.Mesh(new THREE.ConeGeometry(0.58, 0.19, 12, 1, true), umbrellaMat);
-      canopy.position.set(0.18, 1.98, 0.08);
-      g.add(shaft, canopy);
-    }
-
-    const scaleH = 0.9 + rng() * 0.28;
-    const scaleW = 0.92 + rng() * 0.18;
-    g.scale.set(scaleW, scaleH, scaleW);
-    group.add(g);
-
-    walkers.push({
-      g,
-      legL,
-      legR,
-      laneZ: laneZs[lIdx],
-      dir: dirs[lIdx],
-      speed: lIdx % 2 === 0 ? 1.24 : 1.48,
-      tNorm: (slot / perLane + (rng() - 0.5) * (0.08 / perLane) + 1) % 1,
-      phase: rng() * Math.PI * 2,
-    });
-  }
-
-  const span = spanMaxX - spanMinX;
-  return {
-    group,
-    update: (time: number, paceMul = 1.0) => {
-      for (const w of walkers) {
-        const raw = (((w.tNorm + (time * paceMul * w.speed * w.dir) / span) % 1) + 1) % 1;
-        w.g.position.set(spanMinX + raw * span, 0, w.laneZ);
-        w.g.rotation.y = w.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
-        const swing = Math.sin(time * paceMul * 5.2 + w.phase) * 0.32;
-        w.legL.rotation.x = swing;
-        w.legR.rotation.x = -swing;
-      }
-    },
-  };
+  return buildInstancedVariedCrowd(count, seed, 'x', laneZs, dirs, spanMinX, spanMaxX, 0.34, 0.38, disposables);
 }
 
 /** Dense North-South crossing commuters walking across intersection crosswalks with umbrellas blocking sightlines! */
@@ -499,84 +598,10 @@ function buildVerticalCrossingCrowd(
   laneXs: number[],
   dirs: number[],
   spanMinZ: number,
-  spanMaxZ: number
+  spanMaxZ: number,
+  disposables: Array<{ dispose: () => void }>
 ) {
-  const rng = createSeededRandom(seed);
-  const group = new THREE.Group();
-  const coatPalette = ['#181d25', '#232934', '#2e3540', '#1d242d', '#343942', '#26292e', '#322d2b', '#222b35'];
-  const skinPalette = ['#dfb08f', '#c79473', '#a67456', '#e4bea2'];
-  const hairPalette = ['#181412', '#2b1e16', '#3d2d22', '#524b45'];
-  const trouserMat = new THREE.MeshStandardMaterial({ color: '#151920', roughness: 0.92 });
-  const umbrellaMat = new THREE.MeshStandardMaterial({ color: '#191e26', roughness: 0.72, side: THREE.DoubleSide });
-  const poleMat = new THREE.MeshStandardMaterial({ color: '#2b3038', metalness: 0.7 });
-
-  const walkers: Array<{
-    g: THREE.Group;
-    legL: THREE.Mesh;
-    legR: THREE.Mesh;
-    laneX: number;
-    dir: number;
-    speed: number;
-    tNorm: number;
-    phase: number;
-  }> = [];
-
-  for (let i = 0; i < count; i++) {
-    const lIdx = i % laneXs.length;
-    const g = new THREE.Group();
-    const cm = new THREE.MeshStandardMaterial({ color: coatPalette[i % coatPalette.length], roughness: 0.88 });
-    const sm = new THREE.MeshStandardMaterial({ color: skinPalette[(i * 3) % skinPalette.length], roughness: 0.72 });
-    const hm = new THREE.MeshStandardMaterial({ color: hairPalette[(i * 5) % hairPalette.length], roughness: 0.78 });
-    const legL = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.056, 0.7, 8), trouserMat);
-    legL.position.set(-0.085, 0.35, 0);
-    const legR = legL.clone();
-    legR.position.x = 0.085;
-    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.165, 0.215, 0.86, 10), cm);
-    torso.position.y = 0.98;
-    const shoulders = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.14, 0.22), cm);
-    shoulders.position.y = 1.32;
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), sm);
-    head.position.set(0, 1.54, 0.01);
-    const hair = new THREE.Mesh(new THREE.SphereGeometry(0.106, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.6), hm);
-    hair.position.set(0, 1.56, -0.01);
-    hair.rotation.x = -0.22;
-    g.add(legL, legR, torso, shoulders, head, hair);
-    if (rng() < 0.42) {
-      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.85, 6), poleMat);
-      shaft.position.set(0.16, 1.62, 0.06);
-      const canopy = new THREE.Mesh(new THREE.ConeGeometry(0.6, 0.2, 12, 1, true), umbrellaMat);
-      canopy.position.set(0.16, 1.98, 0.06);
-      g.add(shaft, canopy);
-    }
-    const sh = 0.92 + rng() * 0.24;
-    g.scale.set(0.95 + rng() * 0.14, sh, 0.95 + rng() * 0.14);
-    group.add(g);
-    walkers.push({
-      g,
-      legL,
-      legR,
-      laneX: laneXs[lIdx],
-      dir: dirs[lIdx],
-      speed: 1.28 + (i % 3) * 0.14,
-      tNorm: (i / count + rng() * 0.04) % 1,
-      phase: rng() * Math.PI * 2,
-    });
-  }
-
-  const span = spanMaxZ - spanMinZ;
-  return {
-    group,
-    update: (time: number, paceMul = 1.0) => {
-      for (const w of walkers) {
-        const raw = (((w.tNorm + (time * paceMul * w.speed * w.dir) / span) % 1) + 1) % 1;
-        w.g.position.set(w.laneX, 0, spanMinZ + raw * span);
-        w.g.rotation.y = w.dir > 0 ? 0 : Math.PI;
-        const swing = Math.sin(time * paceMul * 5.2 + w.phase) * 0.32;
-        w.legL.rotation.x = swing;
-        w.legR.rotation.x = -swing;
-      }
-    },
-  };
+  return buildInstancedVariedCrowd(count, seed, 'z', laneXs, dirs, spanMinZ, spanMaxZ, 0, 0.42, disposables);
 }
 
 export interface SoloLocoAct2World {
@@ -787,12 +812,12 @@ export function createSoloLocoAct2World(): SoloLocoAct2World {
   root.add(kiosk, kioskRoof);
 
   // EXTREMELY DENSE, SIGHTLINE-OBSTRUCTING pedestrian crowds (backpacks + dark umbrellas!)
-  const block1Crowd = buildDenseVariedCrowd(38, 3312, [-23.2, -24.5, -25.9], [1, -1, 1], -74, -50);
-  const northBlock1Crowd = buildDenseVariedCrowd(72, 7744, [-42.6, -43.6, -44.6, -45.7], [-1, 1, -1, 1], -114, -64);
-  const southBlock2Crowd = buildDenseVariedCrowd(72, 8821, [-23.0, -24.1, -25.2, -26.3], [1, -1, 1, -1], -148, -98);
+  const block1Crowd = buildDenseVariedCrowd(38, 3312, [-23.2, -24.5, -25.9], [1, -1, 1], -74, -50, disposables);
+  const northBlock1Crowd = buildDenseVariedCrowd(72, 7744, [-42.6, -43.6, -44.6, -45.7], [-1, 1, -1, 1], -114, -64, disposables);
+  const southBlock2Crowd = buildDenseVariedCrowd(72, 8821, [-23.0, -24.1, -25.2, -26.3], [1, -1, 1, -1], -148, -98, disposables);
   // Dense North-South crosswalk waves directly crossing camera view at Intersections B (-104) & C (-136)!
-  const crossBCrowd = buildVerticalCrossingCrowd(26, 6112, [-106.2, -104.6, -103.0, -101.6], [1, -1, 1, -1], -47, -21);
-  const crossCCrowd = buildVerticalCrossingCrowd(36, 9981, [-138.8, -137.2, -135.6, -134.0, -132.6], [-1, 1, -1, 1, -1], -50, -16);
+  const crossBCrowd = buildVerticalCrossingCrowd(26, 6112, [-106.2, -104.6, -103.0, -101.6], [1, -1, 1, -1], -47, -21, disposables);
+  const crossCCrowd = buildVerticalCrossingCrowd(36, 9981, [-138.8, -137.2, -135.6, -134.0, -132.6], [-1, 1, -1, 1, -1], -50, -16, disposables);
   root.add(block1Crowd.group, northBlock1Crowd.group, southBlock2Crowd.group, crossBCrowd.group, crossCCrowd.group);
 
   // Completely REAL, ordinary young woman crossing peacefully (NO glow, NO halo, NO aura!)
