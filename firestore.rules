@@ -1,0 +1,154 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidProps(p) {
+      return p is map &&
+        p.keys().hasAll([
+          'title', 'subtitle', 'kicker', 'paletteId', 'sceneFont',
+          'damping', 'stiffness', 'showGuides', 'showGrain',
+          'fps', 'durationSec', 'aspectRatio', 'cameraPreset',
+          'spinSpeed', 'voiceEnabled'
+        ]) &&
+        p.keys().hasOnly([
+          'title', 'subtitle', 'kicker', 'paletteId', 'sceneFont',
+          'damping', 'stiffness', 'showGuides', 'showGrain',
+          'fps', 'durationSec', 'aspectRatio', 'cameraPreset',
+          'spinSpeed', 'voiceEnabled', 'bgColor', 'fadeEdges'
+        ]) &&
+        isValidString(p.title, 0, 80) &&
+        isValidString(p.subtitle, 0, 200) &&
+        isValidString(p.kicker, 0, 60) &&
+        p.paletteId in ['obsidiana', 'marfil', 'cobalto', 'grafito'] &&
+        p.sceneFont in ['display', 'serif'] &&
+        (p.damping is int || p.damping is float) && p.damping >= 1 && p.damping <= 100 &&
+        (p.stiffness is int || p.stiffness is float) && p.stiffness >= 10 && p.stiffness <= 500 &&
+        p.showGuides is bool &&
+        p.showGrain is bool &&
+        p.fps in [24, 30, 60] &&
+        p.durationSec in [4, 6, 8, 10, 45, 50, 60, 90, 150] &&
+        p.aspectRatio in ['16:9', '2.39:1', '1:1', '9:16'] &&
+        p.cameraPreset in ['orbit', 'top', 'low'] &&
+        (p.spinSpeed is int || p.spinSpeed is float) && p.spinSpeed >= 0.1 && p.spinSpeed <= 5 &&
+        p.voiceEnabled is bool &&
+        (!('bgColor' in p) || isValidString(p.bgColor, 4, 16)) &&
+        (!('fadeEdges' in p) || p.fadeEdges is bool);
+    }
+
+    function isValidLayerItem(item) {
+      return item is map &&
+        item.keys().hasAll([
+          'id', 'name', 'kind', 'x', 'y', 'scale', 'rotation',
+          'opacity', 'color', 'visible', 'startSec', 'endSec',
+          'animation', 'animSpeed'
+        ]) &&
+        item.keys().hasOnly([
+          'id', 'name', 'kind', 'x', 'y', 'scale', 'rotation',
+          'opacity', 'color', 'text', 'visible', 'locked',
+          'flipX', 'flipY', 'shadow', 'fontFamily',
+          'startSec', 'endSec', 'animation', 'exitAnimation', 'animSpeed'
+        ]) &&
+        isValidId(item.id) &&
+        isValidString(item.name, 1, 60) &&
+        item.kind in [
+          'circle', 'rect', 'triangle', 'star', 'heart', 'arrow', 'line', 'cloud',
+          'house', 'tree', 'bird', 'sun', 'moon', 'person', 'bicycle', 'lamp', 'text'
+        ] &&
+        (item.x is int || item.x is float) && item.x >= 0 && item.x <= 100 &&
+        (item.y is int || item.y is float) && item.y >= 0 && item.y <= 100 &&
+        (item.scale is int || item.scale is float) && item.scale >= 0.2 && item.scale <= 4 &&
+        (item.rotation is int || item.rotation is float) && item.rotation >= -180 && item.rotation <= 180 &&
+        (item.opacity is int || item.opacity is float) && item.opacity >= 0 && item.opacity <= 1 &&
+        isValidString(item.color, 4, 16) &&
+        (!('text' in item) || isValidString(item.text, 0, 120)) &&
+        item.visible is bool &&
+        (!('locked' in item) || item.locked is bool) &&
+        (!('flipX' in item) || item.flipX is bool) &&
+        (!('flipY' in item) || item.flipY is bool) &&
+        (!('shadow' in item) || item.shadow is bool) &&
+        (!('fontFamily' in item) || item.fontFamily in ['display', 'serif', 'mono']) &&
+        (item.startSec is int || item.startSec is float) && item.startSec >= 0 && item.startSec <= 150 &&
+        (item.endSec is int || item.endSec is float) && item.endSec >= item.startSec && item.endSec <= 150 &&
+        item.animation in ['none', 'fade', 'slide-up', 'slide-left', 'bounce', 'float', 'spin', 'pulse', 'drift'] &&
+        (!('exitAnimation' in item) || item.exitAnimation in ['none', 'fade', 'slide-down', 'shrink']) &&
+        (item.animSpeed is int || item.animSpeed is float) && item.animSpeed >= 0.2 && item.animSpeed <= 3;
+    }
+
+    function isValidLayersList(layers) {
+      return layers is list &&
+        layers.size() <= 40 &&
+        (layers.size() == 0 || isValidLayerItem(layers[0]));
+    }
+
+    function isValidProject(data) {
+      return data is map &&
+        data.keys().hasAll(['ownerId', 'name', 'compositionId', 'props', 'layers', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'name', 'compositionId', 'props', 'layers', 'createdAt', 'updatedAt']) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        isValidString(data.name, 1, 80) &&
+        data.compositionId in ['sololoco3d', 'meadow3d', 'pueblo', 'gyro3d', 'monoliths3d', 'editorial', 'data', 'blank'] &&
+        isValidProps(data.props) &&
+        isValidLayersList(data.layers) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    match /projects/{projectId} {
+      allow get: if isSignedIn() && isValidId(projectId) && existing().ownerId == request.auth.uid;
+
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(projectId) &&
+        isValidProject(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(projectId) &&
+        isValidProject(incoming()) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'compositionId', 'props', 'layers', 'updatedAt'])
+        );
+
+      allow delete: if isVerifiedUser() &&
+        isValidId(projectId) &&
+        existing().ownerId == request.auth.uid;
+    }
+  }
+}

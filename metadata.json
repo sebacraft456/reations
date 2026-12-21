@@ -1,0 +1,6 @@
+{
+  "name": "Cuadro — Estudio de Animación",
+  "description": "Crea, personaliza y previsualiza animaciones programáticas en tiempo real con React y Remotion.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
